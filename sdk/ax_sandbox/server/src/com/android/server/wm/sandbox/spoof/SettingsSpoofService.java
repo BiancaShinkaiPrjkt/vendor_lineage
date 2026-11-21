@@ -1,29 +1,15 @@
 package com.android.server.wm.sandbox.spoof;
 
+import android.app.AxSandboxManager;
 import android.text.TextUtils;
 
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 
 public class SettingsSpoofService {
     private static volatile SettingsSpoofService sInstance;
 
     public static SettingsSpoofService getInstance() {
         return sInstance;
-    }
-
-    private static final Map<String, String> STATIC_SPOOFED_SETTINGS = new HashMap<>();
-
-    static {
-        STATIC_SPOOFED_SETTINGS.put("adb_enabled", "0");
-        STATIC_SPOOFED_SETTINGS.put("development_settings_enabled", "0");
-        STATIC_SPOOFED_SETTINGS.put("adb_wifi_enabled", "0");
-        STATIC_SPOOFED_SETTINGS.put("package_verifier_user_consent", "0");
-        STATIC_SPOOFED_SETTINGS.put("verify_apps_over_usb", "0");
-        STATIC_SPOOFED_SETTINGS.put("accessibility_enabled", "0");
-        STATIC_SPOOFED_SETTINGS.put("enabled_accessibility_services", "");
-        STATIC_SPOOFED_SETTINGS.put("accessibility_display_inversion_enabled", "0");
     }
 
     private final SettingsSpoofRepository mRepository;
@@ -34,8 +20,7 @@ public class SettingsSpoofService {
     }
 
     public static String getStaticSpoofedValue(String settingName) {
-        if (settingName == null) return null;
-        return STATIC_SPOOFED_SETTINGS.get(settingName);
+        return AxSandboxManager.getStaticSpoofedValue(settingName);
     }
 
     public boolean isSpoofSettingEnabled(String packageName, String settingKey, int userId) {

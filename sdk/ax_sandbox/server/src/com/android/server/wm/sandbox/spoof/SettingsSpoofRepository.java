@@ -59,12 +59,13 @@ public class SettingsSpoofRepository {
     }
 
     public boolean isSettingsSpoofEnabled(String packageName, int userId) {
-        if (TextUtils.isEmpty(packageName)) return false;
+        if (mSpoofSettingsMap.isEmpty() || TextUtils.isEmpty(packageName)) return false;
         return mSpoofSettingsMap.containsKey(toKey(packageName, userId));
     }
 
     public boolean isSpoofSettingEnabled(String packageName, String settingKey, int userId) {
-        if (TextUtils.isEmpty(packageName) || TextUtils.isEmpty(settingKey)) return false;
+        if (mSpoofSettingsMap.isEmpty() || TextUtils.isEmpty(packageName)
+                || TextUtils.isEmpty(settingKey)) return false;
         Set<String> settings = mSpoofSettingsMap.get(toKey(packageName, userId));
         return settings != null && settings.contains(settingKey);
     }
@@ -91,7 +92,9 @@ public class SettingsSpoofRepository {
     }
 
     public List<String> getEnabledSpoofSettings(String packageName, int userId) {
-        if (TextUtils.isEmpty(packageName)) return Collections.emptyList();
+        if (mSpoofSettingsMap.isEmpty() || TextUtils.isEmpty(packageName)) {
+            return Collections.emptyList();
+        }
         Set<String> settings = mSpoofSettingsMap.get(toKey(packageName, userId));
         if (settings == null || settings.isEmpty()) return Collections.emptyList();
         return new ArrayList<>(settings);

@@ -82,12 +82,12 @@ public class AppHideRepository {
     }
 
     public boolean isPackageHidden(String packageName, int userId) {
-        if (TextUtils.isEmpty(packageName)) return false;
+        if (mHiddenPackages.isEmpty() || TextUtils.isEmpty(packageName)) return false;
         return mHiddenPackages.contains(toKey(packageName, userId));
     }
 
     public boolean isPackageHiddenFromLauncher(String packageName, int userId) {
-        if (TextUtils.isEmpty(packageName)) return false;
+        if (mLauncherHiddenPackages.isEmpty() || TextUtils.isEmpty(packageName)) return false;
         return mLauncherHiddenPackages.contains(toKey(packageName, userId));
     }
 

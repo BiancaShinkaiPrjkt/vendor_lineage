@@ -511,29 +511,33 @@ public class AppLockService {
     }
 
     public void clearUnlockedApp(ActivityRecord r) {
-        if (r == null) return;
+        if (r == null || (!hasLockedPackages() && mUnlockedApps.isEmpty())) return;
         if (!r.occludesParent() && !r.isActivityTypeHomeOrRecents()) return;
         if (r.isActivityTypeHomeOrRecents() && r.mTransitionController.isTransientLaunch(r)) {
             return;
         }
 
-        final Set<String> keep = new HashSet<>(2);
-        final String key = sessionKey(r);
-        if (mUnlockedApps.contains(key)) {
-            keep.add(key);
-        }
-        final String ownerKey = getUnlockedTaskOwnerKey(r);
-        if (ownerKey != null) {
-            keep.add(ownerKey);
-        }
-        lockAllSessionsExcept(keep);
+        if (!mUnlockedApps.isEmpty()) {
+            final Set<String> keep = new HashSet<>(2);
+            final String key = sessionKey(r);
+            if (mUnlockedApps.contains(key)) {
+                keep.add(key);
+            }
+            final String ownerKey = getUnlockedTaskOwnerKey(r);
+            if (ownerKey != null) {
+                keep.add(ownerKey);
+            }
+            lockAllSessionsExcept(keep);
 
-        final long now = SystemClock.elapsedRealtime();
-        for (String k : keep) {
-            mUnlockTimestamps.put(k, now);
+            final long now = SystemClock.elapsedRealtime();
+            for (String k : keep) {
+                mUnlockTimestamps.put(k, now);
+            }
+        } else if (!mTimeoutRunnables.isEmpty()) {
+            clearAllTimeouts();
         }
 
-        if (WindowConfiguration.isFloating(r.getWindowingMode())) {
+        if (hasLockedPackages() && WindowConfiguration.isFloating(r.getWindowingMode())) {
             lockVisibleFullscreenApps(mAtms.mWindowManager.getDefaultDisplayContentLocked());
         }
     }
@@ -643,6 +647,9 @@ public class AppLockService {
     }
 
     private boolean isSessionUnlocked(String packageName, int userId) {
+        if (mUnlockedApps.isEmpty()) {
+            return false;
+        }
         String key = sessionKey(userId, packageName);
         if (!mUnlockedApps.contains(key)) {
             return false;
@@ -677,6 +684,9 @@ public class AppLockService {
     }
 
     public void markSessionLocked(String packageName, int userId) {
+        if (mUnlockedApps.isEmpty()) {
+            return;
+        }
         String key = sessionKey(userId, packageName);
         if (mUnlockedApps.remove(key)) {
             mUnlockTimestamps.remove(key);
@@ -695,6 +705,15 @@ public class AppLockService {
     }
 
     private void lockAllSessionsExcept(Set<String> keep) {
+        if (mUnlockedApps.isEmpty()) {
+            if (keep.isEmpty() && !mTimeoutRunnables.isEmpty()) {
+                clearAllTimeouts();
+            }
+            if (!mUnlockTimestamps.isEmpty()) {
+                mUnlockTimestamps.clear();
+            }
+            return;
+        }
         for (String key : mUnlockedApps.toArray(new String[0])) {
             if (keep.contains(key)) {
                 cancelTimeoutLock(key);

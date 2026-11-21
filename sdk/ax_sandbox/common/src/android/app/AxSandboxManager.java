@@ -62,6 +62,31 @@ public class AxSandboxManager {
     public static final int DEFAULT_LOCK_TIMEOUT = 30;
 
     /** @hide */
+    public static boolean isSpoofableSetting(@Nullable String name) {
+        return getStaticSpoofedValue(name) != null;
+    }
+
+    /** @hide */
+    @Nullable
+    public static String getStaticSpoofedValue(@Nullable String name) {
+        if (name == null) return null;
+        switch (name) {
+            case "adb_enabled":
+            case "development_settings_enabled":
+            case "adb_wifi_enabled":
+            case "package_verifier_user_consent":
+            case "verify_apps_over_usb":
+            case "accessibility_enabled":
+            case "accessibility_display_inversion_enabled":
+                return "0";
+            case "enabled_accessibility_services":
+                return "";
+            default:
+                return null;
+        }
+    }
+
+    /** @hide */
     public enum AppLockState {
         NONE,
         UNLOCKED,

@@ -297,6 +297,10 @@ public final class AxSandboxService extends SystemService {
         return mIsolationService.isPackageSandboxed(packageName, userId);
     }
 
+    public boolean hasSandboxedPackages(int userId) {
+        return mIsolationRepository.hasSandboxedPackages(userId);
+    }
+
     public void addSandboxedPackage(String packageName, int userId) {
         mIsolationService.addSandboxedPackage(packageName, userId);
     }

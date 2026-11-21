@@ -109,7 +109,7 @@ public class AppLockRepository {
     }
 
     public boolean isAppLocked(String packageName, int userId) {
-        if (TextUtils.isEmpty(packageName)) return false;
+        if (mLockedPackages.isEmpty() || TextUtils.isEmpty(packageName)) return false;
         return mLockedPackages.contains(toKey(packageName, userId));
     }
 
@@ -137,7 +137,7 @@ public class AppLockRepository {
     }
 
     public boolean removeLockedApp(String packageName, int userId) {
-        if (TextUtils.isEmpty(packageName)) return false;
+        if (mLockedPackages.isEmpty() || TextUtils.isEmpty(packageName)) return false;
         boolean changed = mLockedPackages.remove(toKey(packageName, userId));
         if (changed) {
             scheduleSave();

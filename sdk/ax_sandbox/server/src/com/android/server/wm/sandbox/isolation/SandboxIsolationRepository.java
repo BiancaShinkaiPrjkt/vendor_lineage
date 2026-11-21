@@ -81,7 +81,7 @@ public class SandboxIsolationRepository {
         int colon = key.indexOf(':');
         if (colon >= 0) {
             try {
-                return Integer.parseInt(key.substring(colon + 1));
+                return Integer.parseInt(key, colon + 1, key.length(), 10);
             } catch (NumberFormatException ignored) {
             }
         }
@@ -89,8 +89,16 @@ public class SandboxIsolationRepository {
     }
 
     public boolean isPackageSandboxed(String packageName, int userId) {
-        if (TextUtils.isEmpty(packageName)) return false;
+        if (mSandboxedPackages.isEmpty() || TextUtils.isEmpty(packageName)) return false;
         return mSandboxedPackages.contains(toKey(packageName, userId));
+    }
+
+    public boolean hasSandboxedPackages(int userId) {
+        if (mSandboxedPackages.isEmpty()) return false;
+        for (String key : mSandboxedPackages) {
+            if (getUserId(key) == userId) return true;
+        }
+        return false;
     }
 
     public List<String> getSandboxedPackages(int userId) {
@@ -115,7 +123,7 @@ public class SandboxIsolationRepository {
     }
 
     public boolean isDevOptionsHidden(String packageName, int userId) {
-        if (TextUtils.isEmpty(packageName)) return false;
+        if (mHideDevOptsPackages.isEmpty() || TextUtils.isEmpty(packageName)) return false;
         return mHideDevOptsPackages.contains(toKey(packageName, userId));
     }
 
@@ -151,12 +159,12 @@ public class SandboxIsolationRepository {
     }
 
     public int[] getRestrictedGids(String packageName, int userId) {
-        if (TextUtils.isEmpty(packageName)) return null;
+        if (mGidRestrictions.isEmpty() || TextUtils.isEmpty(packageName)) return null;
         return mGidRestrictions.get(toKey(packageName, userId));
     }
 
     public boolean isDataIsolationEnabled(String packageName, int userId) {
-        if (TextUtils.isEmpty(packageName)) return false;
+        if (mDataIsolationPackages.isEmpty() || TextUtils.isEmpty(packageName)) return false;
         return mDataIsolationPackages.contains(toKey(packageName, userId));
     }
 
