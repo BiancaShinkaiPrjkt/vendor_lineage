@@ -33,6 +33,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
@@ -64,7 +65,7 @@ fun PatternScreen(
     isSetup: Boolean = false,
     promptText: String? = null,
     onUnlock: () -> Unit,
-    onPatternEntered: (List<Int>) -> Boolean,
+    onPatternEntered: suspend (List<Int>) -> Boolean,
     confirmPattern: List<Int>? = null,
     onBack: (() -> Unit)? = null,
     biometricType: BiometricType = NONE,
@@ -73,6 +74,10 @@ fun PatternScreen(
     isExiting: Boolean = false
 ) {
     val selectedDots = remember { mutableStateOf<List<Int>>(emptyList()) }
+    val isSubmitting = remember { mutableStateOf(false) }
+    val submitPatternCallback = rememberUpdatedState(onPatternEntered)
+    val unlockCallback = rememberUpdatedState(onUnlock)
+    val isConfirming = rememberUpdatedState(confirmPattern != null)
     val currentTouchPosition = remember { mutableStateOf<Offset?>(null) }
     val isError = remember { mutableStateOf(false) }
     val errorMessage = remember { mutableStateOf("") }
@@ -121,19 +126,28 @@ fun PatternScreen(
 
     fun submitPattern() {
         val currentSelected = selectedDots.value
-        if (currentSelected.isEmpty()) return
+        if (isSubmitting.value || currentSelected.isEmpty()) return
         if (currentSelected.size < 4) {
             errorMessage.value = errorTooShort
             isError.value = true
             return
         }
-        if (onPatternEntered(currentSelected)) {
-            onUnlock()
-            return
+        isSubmitting.value = true
+        scope.launch {
+            try {
+                if (submitPatternCallback.value(currentSelected)) {
+                    unlockCallback.value()
+                } else {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    errorMessage.value = getPatternErrorMessage(
+                        isSetup, isConfirming.value, errorMismatch, errorIncorrect,
+                    )
+                    isError.value = true
+                }
+            } finally {
+                isSubmitting.value = false
+            }
         }
-        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-        errorMessage.value = getPatternErrorMessage(isSetup, confirmPattern != null, errorMismatch, errorIncorrect)
-        isError.value = true
     }
 
     val density = LocalDensity.current
@@ -191,6 +205,7 @@ fun PatternScreen(
                         .pointerInput(Unit) {
                             detectDragGestures(
                                 onDragStart = { offset ->
+                                    if (isSubmitting.value) return@detectDragGestures
                                     isError.value = false
                                     errorMessage.value = ""
                                     selectedDots.value = emptyList()
@@ -204,6 +219,9 @@ fun PatternScreen(
                                     }
                                 },
                                 onDrag = { change, _ ->
+                                    if (isSubmitting.value || currentTouchPosition.value == null) {
+                                        return@detectDragGestures
+                                    }
                                     currentTouchPosition.value = change.position
 
                                     val hitDot = findHitDot(change.position, dotPositions.value, touchRadius)
@@ -214,12 +232,14 @@ fun PatternScreen(
                                     }
                                 },
                                 onDragEnd = {
-                                    currentTouchPosition.value = null
-                                    submitPattern()
+                                    if (currentTouchPosition.value != null) {
+                                        currentTouchPosition.value = null
+                                        submitPattern()
+                                    }
                                 },
                                 onDragCancel = {
                                     currentTouchPosition.value = null
-                                    selectedDots.value = emptyList()
+                                    if (!isSubmitting.value) selectedDots.value = emptyList()
                                 }
                             )
                         }

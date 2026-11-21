@@ -13,7 +13,7 @@ import java.security.SecureRandom
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.PBEKeySpec
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 
 enum class SecurityType {
     NONE,
@@ -51,7 +51,7 @@ class SandboxSecurityManager(private val context: Context) {
                Settings.Secure.getString(context.contentResolver, KEY_CREDENTIAL_HASH) != null
     }
     
-    fun setPin(pin: String): Boolean {
+    suspend fun setPin(pin: String): Boolean {
         if (pin.length < MIN_PIN_LENGTH || pin.length > MAX_PIN_LENGTH) {
             return false
         }
@@ -59,37 +59,32 @@ class SandboxSecurityManager(private val context: Context) {
             return false
         }
         
-        val hash = hashCredential(pin)
-        return Settings.Secure.putString(context.contentResolver, KEY_SECURITY_TYPE, SecurityType.PIN.name) &&
-               Settings.Secure.putString(context.contentResolver, KEY_CREDENTIAL_HASH, hash)
+        return setCredential(SecurityType.PIN, pin)
     }
-    
-    fun setPassword(password: String): Boolean {
-        if (password.length < MIN_PASSWORD_LENGTH) {
-            return false
+
+    suspend fun setPassword(password: String): Boolean {
+        if (password.length < MIN_PASSWORD_LENGTH) return false
+        return setCredential(SecurityType.PASSWORD, password)
+    }
+
+    suspend fun setPattern(pattern: List<Int>): Boolean {
+        if (pattern.size < MIN_PATTERN_LENGTH) return false
+        return setCredential(SecurityType.PATTERN, pattern.joinToString(","))
+    }
+
+    private suspend fun setCredential(type: SecurityType, credential: String): Boolean {
+        val hash = hashCredential(credential)
+        return withContext(Dispatchers.IO) {
+            Settings.Secure.putString(context.contentResolver, KEY_SECURITY_TYPE, type.name) &&
+                Settings.Secure.putString(context.contentResolver, KEY_CREDENTIAL_HASH, hash)
         }
-        
-        val hash = hashCredential(password)
-        return Settings.Secure.putString(context.contentResolver, KEY_SECURITY_TYPE, SecurityType.PASSWORD.name) &&
-               Settings.Secure.putString(context.contentResolver, KEY_CREDENTIAL_HASH, hash)
     }
-    
-    fun setPattern(pattern: List<Int>): Boolean {
-        if (pattern.size < MIN_PATTERN_LENGTH) {
-            return false
-        }
-        
-        val patternString = pattern.joinToString(",")
-        val hash = hashCredential(patternString)
-        return Settings.Secure.putString(context.contentResolver, KEY_SECURITY_TYPE, SecurityType.PATTERN.name) &&
-               Settings.Secure.putString(context.contentResolver, KEY_CREDENTIAL_HASH, hash)
-    }
-    
-    fun verifyCredential(credential: String): Boolean {
+
+    suspend fun verifyCredential(credential: String): Boolean {
         return verifyStoredCredential(credential, KEY_CREDENTIAL_HASH)
     }
     
-    fun verifyPattern(pattern: List<Int>): Boolean {
+    suspend fun verifyPattern(pattern: List<Int>): Boolean {
         val patternString = pattern.joinToString(",")
         return verifyCredential(patternString)
     }
@@ -187,10 +182,10 @@ class SandboxSecurityManager(private val context: Context) {
         return elapsed > getPrivateSectionTimeout() * 1000L
     }
     
-    private fun hashCredential(credential: String): String {
+    private suspend fun hashCredential(credential: String): String = withContext(Dispatchers.Default) {
         val salt = ByteArray(CREDENTIAL_SALT_BYTES).also { SecureRandom().nextBytes(it) }
         val hash = deriveCredential(credential, salt, PBKDF2_ITERATIONS)
-        return listOf(
+        listOf(
             PBKDF2_PREFIX,
             PBKDF2_ITERATIONS.toString(),
             Base64.encodeToString(salt, Base64.NO_WRAP),
@@ -198,23 +193,35 @@ class SandboxSecurityManager(private val context: Context) {
         ).joinToString(CREDENTIAL_HASH_SEPARATOR)
     }
 
-    private fun verifyStoredCredential(credential: String, setting: String): Boolean {
-        val storedHash = Settings.Secure.getString(context.contentResolver, setting)
-            ?: return false
+    private suspend fun verifyStoredCredential(credential: String, setting: String): Boolean {
+        val storedHash = withContext(Dispatchers.IO) {
+            Settings.Secure.getString(context.contentResolver, setting)
+        } ?: return false
         val isLegacy = isLegacyHash(storedHash)
-        val matches = if (isLegacy) {
-            MessageDigest.isEqual(
-                legacyHash(credential).toByteArray(UTF_8),
-                storedHash.toByteArray(UTF_8)
-            )
-        } else {
-            verifyPbkdf2Hash(credential, storedHash)
+        val matches = withContext(Dispatchers.Default) {
+            if (isLegacy) {
+                MessageDigest.isEqual(
+                    legacyHash(credential).toByteArray(UTF_8),
+                    storedHash.toByteArray(UTF_8)
+                )
+            } else {
+                verifyPbkdf2Hash(credential, storedHash)
+            }
         }
-        val needsRehash = isLegacy || isMigrationNeeded(storedHash)
-        if (matches && needsRehash) {
-            Settings.Secure.putString(context.contentResolver, setting, hashCredential(credential))
+        if (!matches) return false
+        val replacement = if (isLegacy || isMigrationNeeded(storedHash)) {
+            hashCredential(credential)
+        } else null
+        return withContext(Dispatchers.IO) {
+            // A concurrent credential change invalidates the result and any migration write.
+            if (Settings.Secure.getString(context.contentResolver, setting) != storedHash) {
+                return@withContext false
+            }
+            if (replacement != null) {
+                Settings.Secure.putString(context.contentResolver, setting, replacement)
+            }
+            true
         }
-        return matches
     }
 
     private fun verifyPbkdf2Hash(credential: String, storedHash: String): Boolean {
@@ -244,15 +251,16 @@ class SandboxSecurityManager(private val context: Context) {
         return iterations != PBKDF2_ITERATIONS
     }
 
-    private fun deriveCredential(credential: String, salt: ByteArray, iterations: Int): ByteArray =
-        runBlocking(Dispatchers.Default) {
-            val spec = PBEKeySpec(credential.toCharArray(), salt, iterations, CREDENTIAL_HASH_BYTES * 8)
-            try {
-                SecretKeyFactory.getInstance(PBKDF2_ALGORITHM).generateSecret(spec).encoded
-            } finally {
-                spec.clearPassword()
-            }
+    private fun deriveCredential(credential: String, salt: ByteArray, iterations: Int): ByteArray {
+        val password = credential.toCharArray()
+        val spec = PBEKeySpec(password, salt, iterations, CREDENTIAL_HASH_BYTES * 8)
+        password.fill('\u0000')
+        return try {
+            SecretKeyFactory.getInstance(PBKDF2_ALGORITHM).generateSecret(spec).encoded
+        } finally {
+            spec.clearPassword()
         }
+    }
 
     private fun isLegacyHash(hash: String): Boolean =
         hash.length == LEGACY_HASH_LENGTH && hash.all { it.isDigit() || it in 'a'..'f' }
@@ -284,10 +292,12 @@ class SandboxSecurityManager(private val context: Context) {
         )
     }
     
-    fun setSecurityQuestion(question: String, answer: String) {
+    suspend fun setSecurityQuestion(question: String, answer: String) {
         val answerHash = hashCredential(answer.lowercase().trim())
-        Settings.Secure.putString(context.contentResolver, KEY_SECURITY_QUESTION, question)
-        Settings.Secure.putString(context.contentResolver, KEY_SECURITY_ANSWER, answerHash)
+        withContext(Dispatchers.IO) {
+            Settings.Secure.putString(context.contentResolver, KEY_SECURITY_QUESTION, question)
+            Settings.Secure.putString(context.contentResolver, KEY_SECURITY_ANSWER, answerHash)
+        }
     }
     
     fun getSecurityQuestion(): String? {
@@ -299,7 +309,7 @@ class SandboxSecurityManager(private val context: Context) {
                Settings.Secure.getString(context.contentResolver, KEY_SECURITY_ANSWER) != null
     }
     
-    fun verifySecurityAnswer(answer: String): Boolean {
+    suspend fun verifySecurityAnswer(answer: String): Boolean {
         return verifyStoredCredential(answer.lowercase().trim(), KEY_SECURITY_ANSWER)
     }
     

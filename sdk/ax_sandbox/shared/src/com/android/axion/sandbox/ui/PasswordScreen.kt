@@ -35,6 +35,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
@@ -58,13 +60,14 @@ import com.android.axion.sandbox.ui.BouncerPrompt
 import com.android.axion.sandbox.ui.ZoomFadeContainer
 import kotlin.math.PI
 import kotlin.math.sin
+import kotlinx.coroutines.launch
 
 @Composable
 fun PasswordScreen(
     isSetup: Boolean = false,
     promptText: String? = null,
     onUnlock: () -> Unit,
-    onPasswordEntered: (String) -> Boolean,
+    onPasswordEntered: suspend (String) -> Boolean,
     confirmPassword: String? = null,
     onBack: (() -> Unit)? = null,
     biometricType: BiometricType = NONE,
@@ -74,6 +77,11 @@ fun PasswordScreen(
     requestInitialFocus: Boolean = true
 ) {
     val enteredPassword = remember { mutableStateOf("") }
+    val isSubmitting = remember { mutableStateOf(false) }
+    val submitPasswordCallback = rememberUpdatedState(onPasswordEntered)
+    val unlockCallback = rememberUpdatedState(onUnlock)
+    val isConfirming = rememberUpdatedState(confirmPassword != null)
+    val scope = rememberCoroutineScope()
     val isError = remember { mutableStateOf(false) }
     val errorMessage = remember { mutableStateOf("") }
     val isPasswordVisible = remember { mutableStateOf(false) }
@@ -109,13 +117,23 @@ fun PasswordScreen(
     val shakeTranslation = if (isError.value) (sin(shakeOffset * 4 * PI.toFloat()) * 16f) else 0f
 
     val submitAction: () -> Unit = {
-        if (enteredPassword.value.length >= 4) {
-            if (onPasswordEntered(enteredPassword.value)) {
-                onUnlock()
-            } else {
-                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                isError.value = true
-                errorMessage.value = getPasswordErrorMessage(isSetup, confirmPassword != null, errorMismatch, errorIncorrect)
+        val password = enteredPassword.value
+        if (!isSubmitting.value && password.length >= 4) {
+            isSubmitting.value = true
+            scope.launch {
+                try {
+                    if (submitPasswordCallback.value(password)) {
+                        unlockCallback.value()
+                    } else {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        isError.value = true
+                        errorMessage.value = getPasswordErrorMessage(
+                            isSetup, isConfirming.value, errorMismatch, errorIncorrect,
+                        )
+                    }
+                } finally {
+                    isSubmitting.value = false
+                }
             }
         }
     }
@@ -173,6 +191,7 @@ fun PasswordScreen(
                     label = { Text(stringResource(R.string.password_label)) },
                     placeholder = { Text(stringResource(R.string.password_placeholder)) },
                     singleLine = true,
+                    readOnly = isSubmitting.value,
                     isError = isError.value,
                     shape = RoundedCornerShape(28.dp),
                     visualTransformation = if (isPasswordVisible.value) VisualTransformation.None else PasswordVisualTransformation(),
@@ -199,7 +218,7 @@ fun PasswordScreen(
                     onClick = { submitAction() },
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(28.dp),
-                    enabled = enteredPassword.value.length >= 4
+                    enabled = !isSubmitting.value && enteredPassword.value.length >= 4
                 ) {
                     val buttonText = when {
                         !isSetup -> stringResource(R.string.action_continue)

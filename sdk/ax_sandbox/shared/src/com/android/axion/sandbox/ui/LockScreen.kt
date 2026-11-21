@@ -39,6 +39,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
@@ -59,7 +60,6 @@ import com.android.axion.sandbox.ui.ZoomFadeContainer
 import kotlin.math.PI
 import kotlin.math.sin
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
@@ -67,7 +67,7 @@ fun LockScreen(
     isSetup: Boolean = false,
     promptText: String? = null,
     onUnlock: () -> Unit,
-    onPinEntered: (String) -> Boolean,
+    onPinEntered: suspend (String) -> Boolean,
     confirmPin: String? = null,
     onBack: (() -> Unit)? = null,
     biometricType: BiometricType = NONE,
@@ -76,6 +76,10 @@ fun LockScreen(
     isExiting: Boolean = false
 ) {
     val enteredPin = remember { mutableStateOf("") }
+    val isSubmitting = remember { mutableStateOf(false) }
+    val submitPinCallback = rememberUpdatedState(onPinEntered)
+    val unlockCallback = rememberUpdatedState(onUnlock)
+    val isConfirming = rememberUpdatedState(confirmPin != null)
     val isError = remember { mutableStateOf(false) }
     val errorMessage = remember { mutableStateOf("") }
     val haptic = LocalHapticFeedback.current
@@ -112,15 +116,22 @@ fun LockScreen(
     val shakeTranslation = if (isError.value) (sin(shakeOffset * 4 * PI.toFloat()) * 20f) else 0f
 
     LaunchedEffect(enteredPin.value) {
-        if (enteredPin.value.length != 4) return@LaunchedEffect
-        delay(100)
-        if (onPinEntered(enteredPin.value)) {
-            onUnlock()
-            return@LaunchedEffect
+        val pin = enteredPin.value
+        if (pin.length != 4) return@LaunchedEffect
+        isSubmitting.value = true
+        try {
+            if (submitPinCallback.value(pin)) {
+                unlockCallback.value()
+            } else {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                errorMessage.value = getPinErrorMessage(
+                    isSetup, isConfirming.value, errorMismatch, errorIncorrect,
+                )
+                isError.value = true
+            }
+        } finally {
+            isSubmitting.value = false
         }
-        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-        errorMessage.value = getPinErrorMessage(isSetup, confirmPin != null, errorMismatch, errorIncorrect)
-        isError.value = true
     }
 
     val titleText = when {
@@ -184,7 +195,7 @@ fun LockScreen(
                                     text = digit,
                                     scaling = buttonScaleAnimatables[buttonIndex].value,
                                     onButtonClick = {
-                                        if (enteredPin.value.length < 4 && !isError.value) {
+                                        if (!isSubmitting.value && enteredPin.value.length < 4 && !isError.value) {
                                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                             enteredPin.value += digit
                                         }
@@ -212,7 +223,7 @@ fun LockScreen(
                             text = "0",
                             scaling = buttonScaleAnimatables[10].value,
                             onButtonClick = {
-                                if (enteredPin.value.length < 4 && !isError.value) {
+                                if (!isSubmitting.value && enteredPin.value.length < 4 && !isError.value) {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     enteredPin.value += "0"
                                 }
@@ -226,7 +237,7 @@ fun LockScreen(
                             BackspaceKeyButton(
                                 scale = buttonScaleAnimatables[11].value,
                                 onClick = {
-                                    if (enteredPin.value.isNotEmpty() && !isError.value) {
+                                    if (!isSubmitting.value && enteredPin.value.isNotEmpty() && !isError.value) {
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         enteredPin.value = enteredPin.value.dropLast(1)
                                     }
