@@ -251,9 +251,15 @@ public class AppLockService {
 
     public void promptUnlock(String packageName, int userId) {
         if (TextUtils.isEmpty(packageName)) return;
+        int uid;
+        try {
+            uid = mAtms.mContext.getPackageManager().getPackageUidAsUser(packageName, userId);
+        } catch (Exception e) {
+            uid = UserHandle.getUid(userId, 0);
+        }
         Intent intent = new Intent(getConfirmIntent());
         intent.putExtra(EXTRA_LOCKED_PACKAGE, packageName);
-        intent.putExtra(EXTRA_LOCKED_UID, userId);
+        intent.putExtra(EXTRA_LOCKED_UID, uid);
         intent.putExtra(EXTRA_USER_ID, userId);
         intent.putExtra("app_label", resolveAppLabel(packageName, userId));
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS);
