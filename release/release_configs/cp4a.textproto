@@ -1,0 +1,3 @@
+name: "cp4a"
+inherits: "cp2a"
+aconfig_value_sets: "aconfig_value_set-lineage-cp4a"
