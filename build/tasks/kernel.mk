@@ -765,7 +765,7 @@ $(TARGET_PREBUILT_INT_KERNEL): $(DEPMOD) $(KERNEL_MODULES_PARTITION_FILE_LIST) $
 		python3 vendor/lineage/build/tools/kernel_kleaf_manifest.py $(TARGET_KERNEL_VERSION) \
 		> $(abspath $(KERNEL_OUT))/manifest.xml
 	$(hide) cd $(KERNEL_PATH) && \
-		./tools/bazel \
+		PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin ./tools/bazel \
 			--output_user_root=$(abspath $(KERNEL_BAZEL_OUT)) \
 			--output_root=$(abspath $(KERNEL_BAZEL_OUT)) \
 			run \
