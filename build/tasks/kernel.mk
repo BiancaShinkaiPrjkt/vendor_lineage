@@ -832,7 +832,7 @@ $(TARGET_PREBUILT_INT_KERNEL): $(DEPMOD) $(KERNEL_MODULES_PARTITION_FILE_LIST) $
 		fi; \
 		if [ "$$_kcache_hit" != "1" ]; then \
 			(cd $(KERNEL_PATH) && \
-				./tools/bazel \
+				PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin ./tools/bazel \
 					--output_user_root=$(abspath $(KERNEL_BAZEL_OUT)) \
 					--output_root=$(abspath $(KERNEL_BAZEL_OUT)) \
 					run \
